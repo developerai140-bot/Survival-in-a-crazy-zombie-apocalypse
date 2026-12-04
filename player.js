@@ -2,8 +2,8 @@ import * as THREE from 'three';
 
 /**
  * Контроллер игрока от первого лица (FPS):
- * - Спавн внутри Квартиры №1 (X: -7.5, Y: 0, Z: 3.5), лицом к двери в подъезд (в сторону +X)
- * - Надёжный виртуальный джойстик + свайп-обзор + кнопки действий
+ * - Плавный вход и выход на лестницы без прыжка
+ * - Запрет воздушного прыжка при падении с высоты/лестницы без прыжка
  */
 export class PlayerController {
     constructor(camera, scene, mapData, options = {}) {
@@ -12,13 +12,12 @@ export class PlayerController {
         this.mapData = mapData;
         this.isTouchDevice = Boolean(options.isTouchDevice);
 
-        // Игрок появляется в своей квартире (Квартира №1 на 1-м этаже)
+        // Старт внутри Квартиры №1 на 1-м этаже, лицом к двери в подъезд
         this.position = new THREE.Vector3(-7.5, 0, 3.5);
         this.velocity = new THREE.Vector3(0, 0, 0);
         this.eyeHeight = 1.7;
-        this.radius = 0.38;
+        this.radius = 0.36;
 
-        // В Three.js при yaw = -Math.PI / 2 взгляд направлен вдоль +X (в сторону двери в подъезд)
         this.yaw = -Math.PI / 2;
         this.pitch = 0;
         this.isGrounded = true;
@@ -30,7 +29,7 @@ export class PlayerController {
         this.touchJumpQueued = false;
 
         this.raycaster = new THREE.Raycaster();
-        this.raycaster.far = 3.5;
+        this.raycaster.far = 3.6;
         this.currentTarget = null;
 
         this.setupFlashlight();
@@ -155,7 +154,6 @@ export class PlayerController {
             joystickZone.addEventListener('touchcancel', resetStick);
         }
 
-        // Свайп по остальной части экрана для поворота камеры
         document.addEventListener('touchstart', (e) => {
             for (const touch of e.changedTouches) {
                 const target = touch.target;
@@ -240,7 +238,8 @@ export class PlayerController {
         for (const surf of this.mapData.walkableSurfaces) {
             if (x >= surf.minX && x <= surf.maxX && z >= surf.minZ && z <= surf.maxZ) {
                 const surfY = surf.getY(x, z);
-                if (surfY <= currentY + 1.1 && surfY > bestY) {
+                // Допускаем плавный заход на ступени/лестницу в пределах 1.25 м выше текущей высоты ног
+                if (surfY <= currentY + 1.25 && surfY > bestY) {
                     bestY = surfY;
                 }
             }
@@ -249,8 +248,9 @@ export class PlayerController {
     }
 
     checkWallCollision(nextX, nextZ, footY) {
+        // Нижняя граница бокса игрока приподнята на 0.45 м, чтобы не цепляться за ступени лестницы
         const playerBox = new THREE.Box3(
-            new THREE.Vector3(nextX - this.radius, footY + 0.35, nextZ - this.radius),
+            new THREE.Vector3(nextX - this.radius, footY + 0.45, nextZ - this.radius),
             new THREE.Vector3(nextX + this.radius, footY + this.eyeHeight, nextZ + this.radius)
         );
 
@@ -320,7 +320,13 @@ export class PlayerController {
 
         const groundY = this.getGroundHeight(this.position.x, this.position.z, this.position.y);
 
-        if ((this.keys['Space'] || this.touchJumpQueued) && this.isGrounded) {
+        // Если игрок оторвался от опоры (упал в проём / сошёл с выступа без прыжка), снимаем флаг земли
+        if (this.position.y - groundY > 0.08 && this.velocity.y <= 0) {
+            this.isGrounded = false;
+        }
+
+        // Прыжок разрешён только при реальном контакте с землёй/опорой
+        if ((this.keys['Space'] || this.touchJumpQueued) && this.isGrounded && Math.abs(this.position.y - groundY) <= 0.08) {
             this.velocity.y = 6.2;
             this.isGrounded = false;
         }
@@ -329,7 +335,12 @@ export class PlayerController {
         this.velocity.y -= 18.0 * delta;
         this.position.y += this.velocity.y * delta;
 
-        if (this.position.y <= groundY) {
+        // Плавный подъём по лестнице при ходьбе вверх
+        if (groundY > this.position.y && groundY - this.position.y <= 1.25 && this.velocity.y <= 0 && inputMag > 0.05) {
+            this.position.y = groundY;
+            this.velocity.y = 0;
+            this.isGrounded = true;
+        } else if (this.position.y <= groundY) {
             this.position.y = groundY;
             this.velocity.y = 0;
             this.isGrounded = true;
@@ -358,7 +369,7 @@ export class PlayerController {
     }
 
     updateHUD() {
-        const floorNum = Math.floor((this.position.y + 0.5) / 4.0) + 1;
+        const floorNum = Math.floor((this.position.y + 0.35) / 4.0) + 1;
         let floorText = `Этаж: ${floorNum}`;
         if (floorNum === 1) {
             floorText = this.position.x < -3 ? '1 (Квартира №1 — Ваша комната)' : (this.position.x > 3 ? '1 (Квартира №2)' : '1 (Подъезд и лестница)');
