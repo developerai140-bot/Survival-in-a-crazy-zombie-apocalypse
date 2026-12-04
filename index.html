@@ -2,9 +2,9 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Survival in a Crazy Zombie Apocalypse — Локация 1: Многоэтажный дом</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
     <div id="ui-overlay">
@@ -19,19 +19,35 @@
             <div class="stat-bar"><span>ВЫНОСЛИВОСТЬ</span><div class="bar"><div id="stamina-fill" style="width: 100%;"></div></div></div>
             <div class="stat-bar"><span>ГОЛОД / ЖАЖДА</span><div class="bar"><div id="hunger-fill" style="width: 85%;"></div></div></div>
         </div>
+
+        <!-- Сенсорное управление для телефона: виртуальный джойстик + кнопки действий -->
+        <div id="mobile-controls" class="hidden">
+            <div id="joystick-zone" aria-label="Джойстик движения">
+                <div id="joystick-base">
+                    <div id="joystick-stick"></div>
+                </div>
+            </div>
+            <div id="action-buttons">
+                <button id="btn-interact" class="touch-btn" type="button">E / ДЕЙСТВИЕ</button>
+                <button id="btn-jump" class="touch-btn" type="button">ПРЫЖОК</button>
+                <button id="btn-sprint" class="touch-btn" type="button">БЕГ</button>
+                <button id="btn-flashlight" class="touch-btn" type="button">СВЕТ</button>
+            </div>
+        </div>
+
         <div id="interaction-prompt" class="hidden">[E] Осмотреть / Взаимодействовать</div>
         <div id="start-screen">
             <h1>SURVIVAL IN A CRAZY ZOMBIE APOCALYPSE</h1>
             <p>Прототип карты — Многоэтажный жилой дом (3 этажа + лестничные пролёты + квартиры)</p>
             <div class="controls-box">
-                <p><b>W A S D</b> — Передвижение | <b>SHIFT</b> — Бег | <b>SPACE</b> — Прыжок</p>
-                <p><b>Мышь</b> — Обзор | <b>F</b> — Фонарик | <b>E</b> — Взаимодействие / Двери / Лут</p>
+                <p><b>ПК:</b> <b>W A S D</b> — Движение | <b>SHIFT</b> — Бег | <b>SPACE</b> — Прыжок | <b>Мышь</b> — Обзор</p>
+                <p><b>Телефон:</b> Левый джойстик — Движение | Свайп по экрану — Обзор | Кнопки справа — Действия</p>
+                <p><b>F</b> — Фонарик | <b>E</b> — Взаимодействие / Двери / Лут</p>
             </div>
-            <button id="start-btn">ВОЙТИ В ДОМ</button>
+            <button id="start-btn" type="button">ВОЙТИ В ДОМ</button>
         </div>
     </div>
 
-    <!-- Подключаем Three.js через ES Modules -->
     <script type="importmap">
         {
             "imports": {
@@ -40,6 +56,6 @@
             }
         }
     </script>
-    <script type="module" src="main.js"></script>
+    <script type="module" src="js/main.js"></script>
 </body>
 </html>

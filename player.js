@@ -1,17 +1,16 @@
 import * as THREE from 'three';
 
 /**
- * Контроллер игрока от первого лица (FPS):
- * - Передвижение WASD, бег (Shift), прыжок (Space)
- * - Коллизии со стенами здания
- * - Определение текущего этажа и высоты по лестницам
- * - Фонарик (F) и взаимодействие с объектами (E)
+ * Контроллер игрока от первого лица (FPS) с поддержкой:
+ * - ПК: WASD, Shift, Space, мышь (Pointer Lock)
+ * - Телефон/тачскрин: виртуальный джойстик слева, свайп-обзор по экрану, кнопки действий справа
  */
 export class PlayerController {
-    constructor(camera, scene, mapData) {
+    constructor(camera, scene, mapData, options = {}) {
         this.camera = camera;
         this.scene = scene;
         this.mapData = mapData;
+        this.isTouchDevice = Boolean(options.isTouchDevice);
 
         // Позиция ног игрока (старт у входа на 1-м этаже)
         this.position = new THREE.Vector3(0, 0, 8.0);
@@ -25,12 +24,19 @@ export class PlayerController {
         this.stamina = 100;
 
         this.keys = {};
+        this.joystickVector = { x: 0, y: 0 }; // x: влево/вправо (-1..1), y: вперёд/назад (-1..1)
+        this.touchSprintActive = false;
+        this.touchJumpQueued = false;
+
         this.raycaster = new THREE.Raycaster();
-        this.raycaster.far = 3.2;
+        this.raycaster.far = 3.4;
         this.currentTarget = null;
 
         this.setupFlashlight();
         this.bindEvents();
+        if (this.isTouchDevice) {
+            this.bindTouchControls();
+        }
     }
 
     setupFlashlight() {
@@ -43,17 +49,27 @@ export class PlayerController {
         this.flashlightOn = true;
     }
 
+    toggleFlashlight() {
+        this.flashlightOn = !this.flashlightOn;
+        this.flashlight.visible = this.flashlightOn;
+    }
+
+    triggerInteract() {
+        if (this.currentTarget) {
+            this.currentTarget.onInteract(this.currentTarget);
+        }
+    }
+
     bindEvents() {
         window.addEventListener('keydown', (e) => {
             this.keys[e.code] = true;
 
             if (e.code === 'KeyF') {
-                this.flashlightOn = !this.flashlightOn;
-                this.flashlight.visible = this.flashlightOn;
+                this.toggleFlashlight();
             }
 
-            if (e.code === 'KeyE' && this.currentTarget) {
-                this.currentTarget.onInteract(this.currentTarget);
+            if (e.code === 'KeyE') {
+                this.triggerInteract();
             }
         });
 
@@ -71,12 +87,149 @@ export class PlayerController {
         });
     }
 
+    bindTouchControls() {
+        const joystickZone = document.getElementById('joystick-zone');
+        const joystickStick = document.getElementById('joystick-stick');
+        const btnInteract = document.getElementById('btn-interact');
+        const btnJump = document.getElementById('btn-jump');
+        const btnSprint = document.getElementById('btn-sprint');
+        const btnFlashlight = document.getElementById('btn-flashlight');
+
+        let joystickTouchId = null;
+        let lookTouchId = null;
+        let lastLookX = 0;
+        let lastLookY = 0;
+        const maxRadius = 34;
+
+        const resetStick = () => {
+            joystickTouchId = null;
+            this.joystickVector.x = 0;
+            this.joystickVector.y = 0;
+            if (joystickStick) {
+                joystickStick.style.transform = 'translate(0px, 0px)';
+            }
+        };
+
+        if (joystickZone && joystickStick) {
+            joystickZone.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                const touch = e.changedTouches[0];
+                joystickTouchId = touch.identifier;
+            }, { passive: false });
+
+            joystickZone.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                for (const touch of e.changedTouches) {
+                    if (touch.identifier === joystickTouchId) {
+                        const rect = joystickZone.getBoundingClientRect();
+                        const centerX = rect.left + rect.width / 2;
+                        const centerY = rect.top + rect.height / 2;
+
+                        let dx = touch.clientX - centerX;
+                        let dy = touch.clientY - centerY;
+                        const dist = Math.hypot(dx, dy);
+
+                        if (dist > maxRadius) {
+                            dx = (dx / dist) * maxRadius;
+                            dy = (dy / dist) * maxRadius;
+                        }
+
+                        joystickStick.style.transform = `translate(${dx}px, ${dy}px)`;
+                        this.joystickVector.x = dx / maxRadius;
+                        // Вверх на экране — отрицательный dy, но положительный шаг вперёд
+                        this.joystickVector.y = -dy / maxRadius;
+                    }
+                }
+            }, { passive: false });
+
+            joystickZone.addEventListener('touchend', resetStick);
+            joystickZone.addEventListener('touchcancel', resetStick);
+        }
+
+        // Свайп по остальной части экрана для поворота камеры (обзор)
+        document.addEventListener('touchstart', (e) => {
+            for (const touch of e.changedTouches) {
+                const target = touch.target;
+                if (target && (target.closest('#joystick-zone') || target.closest('#action-buttons') || target.closest('#start-screen'))) {
+                    continue;
+                }
+                if (lookTouchId === null) {
+                    lookTouchId = touch.identifier;
+                    lastLookX = touch.clientX;
+                    lastLookY = touch.clientY;
+                }
+            }
+        }, { passive: true });
+
+        document.addEventListener('touchmove', (e) => {
+            for (const touch of e.changedTouches) {
+                if (touch.identifier === lookTouchId) {
+                    const dx = touch.clientX - lastLookX;
+                    const dy = touch.clientY - lastLookY;
+                    lastLookX = touch.clientX;
+                    lastLookY = touch.clientY;
+
+                    const touchSensitivity = 0.0045;
+                    this.yaw -= dx * touchSensitivity;
+                    this.pitch -= dy * touchSensitivity;
+                    this.pitch = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, this.pitch));
+                }
+            }
+        }, { passive: true });
+
+        const releaseLookTouch = (e) => {
+            for (const touch of e.changedTouches) {
+                if (touch.identifier === lookTouchId) {
+                    lookTouchId = null;
+                }
+            }
+        };
+        document.addEventListener('touchend', releaseLookTouch);
+        document.addEventListener('touchcancel', releaseLookTouch);
+
+        // Кнопки действий справа
+        if (btnInteract) {
+            btnInteract.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                this.triggerInteract();
+            }, { passive: false });
+        }
+
+        if (btnJump) {
+            btnJump.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                this.touchJumpQueued = true;
+            }, { passive: false });
+        }
+
+        if (btnSprint) {
+            btnSprint.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                this.touchSprintActive = true;
+                btnSprint.classList.add('active');
+            }, { passive: false });
+
+            const stopSprint = () => {
+                this.touchSprintActive = false;
+                btnSprint.classList.remove('active');
+            };
+            btnSprint.addEventListener('touchend', stopSprint);
+            btnSprint.addEventListener('touchcancel', stopSprint);
+        }
+
+        if (btnFlashlight) {
+            btnFlashlight.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                this.toggleFlashlight();
+            }, { passive: false });
+        }
+    }
+
     getGroundHeight(x, z, currentY) {
         let bestY = -100;
         for (const surf of this.mapData.walkableSurfaces) {
             if (x >= surf.minX && x <= surf.maxX && z >= surf.minZ && z <= surf.maxZ) {
                 const surfY = surf.getY(x, z);
-                // Выбираем поверхность, которая не выше пояса игрока (чтобы не телепортировало на верхний этаж)
                 if (surfY <= currentY + 1.1 && surfY > bestY) {
                     bestY = surfY;
                 }
@@ -101,30 +254,38 @@ export class PlayerController {
     }
 
     update(delta) {
-        const isSprinting = this.keys['ShiftLeft'] && this.stamina > 5;
+        const wantsSprint = Boolean(this.keys['ShiftLeft'] || this.touchSprintActive);
+        const isSprinting = wantsSprint && this.stamina > 5;
         const speed = isSprinting ? 7.5 : 4.2;
 
-        if (isSprinting && (this.keys['KeyW'] || this.keys['KeyS'] || this.keys['KeyA'] || this.keys['KeyD'])) {
+        // Ввод с клавиатуры + виртуальный джойстик
+        let forwardInput = this.joystickVector.y;
+        let strafeInput = this.joystickVector.x;
+
+        if (this.keys['KeyW']) forwardInput += 1;
+        if (this.keys['KeyS']) forwardInput -= 1;
+        if (this.keys['KeyD']) strafeInput += 1;
+        if (this.keys['KeyA']) strafeInput -= 1;
+
+        const inputMag = Math.hypot(strafeInput, forwardInput);
+        if (inputMag > 1) {
+            strafeInput /= inputMag;
+            forwardInput /= inputMag;
+        }
+
+        if (isSprinting && inputMag > 0.05) {
             this.stamina = Math.max(0, this.stamina - 22 * delta);
         } else {
             this.stamina = Math.min(100, this.stamina + 14 * delta);
         }
 
-        // Направление движения
         const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
         const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
         const moveDir = new THREE.Vector3();
 
-        if (this.keys['KeyW']) moveDir.add(forward);
-        if (this.keys['KeyS']) moveDir.sub(forward);
-        if (this.keys['KeyD']) moveDir.add(right);
-        if (this.keys['KeyA']) moveDir.sub(right);
+        moveDir.addScaledVector(forward, forwardInput);
+        moveDir.addScaledVector(right, strafeInput);
 
-        if (moveDir.lengthSq() > 0) {
-            moveDir.normalize();
-        }
-
-        // Раздельная проверка коллизий по X и Z (скольжение вдоль стен)
         const nextX = this.position.x + moveDir.x * speed * delta;
         if (!this.checkWallCollision(nextX, this.position.z, this.position.y)) {
             this.position.x = nextX;
@@ -135,13 +296,13 @@ export class PlayerController {
             this.position.z = nextZ;
         }
 
-        // Гравитация и прыжки
         const groundY = this.getGroundHeight(this.position.x, this.position.z, this.position.y);
 
-        if (this.keys['Space'] && this.isGrounded) {
+        if ((this.keys['Space'] || this.touchJumpQueued) && this.isGrounded) {
             this.velocity.y = 6.2;
             this.isGrounded = false;
         }
+        this.touchJumpQueued = false;
 
         this.velocity.y -= 18.0 * delta;
         this.position.y += this.velocity.y * delta;
@@ -152,17 +313,14 @@ export class PlayerController {
             this.isGrounded = true;
         }
 
-        // Обновление камеры
         this.camera.position.set(this.position.x, this.position.y + this.eyeHeight, this.position.z);
         const euler = new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ');
         this.camera.quaternion.setFromEuler(euler);
 
-        // Обновление фонарика
         this.flashlight.position.copy(this.camera.position);
         const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
         this.flashlightTarget.position.copy(this.camera.position).add(lookDir);
 
-        // Проверка интерактивных объектов перед взглядом
         this.checkInteractions();
         this.updateHUD();
     }

@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { MultiStoryHouseMap } from './map_house.js';
 import { PlayerController } from './player.js';
 
-// Инициализация сцены, камеры и рендера
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x090b10);
 
@@ -13,44 +12,57 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
-// Строим первую локацию: Многоэтажный дом
 const houseMap = new MultiStoryHouseMap(scene);
 const mapData = houseMap.build();
 
-// Инициализируем игрока
-const player = new PlayerController(camera, scene, mapData);
+const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+const player = new PlayerController(camera, scene, mapData, { isTouchDevice });
 
-// Управление блокировкой курсора (Pointer Lock)
 const startScreen = document.getElementById('start-screen');
 const startBtn = document.getElementById('start-btn');
+const mobileControls = document.getElementById('mobile-controls');
+
+let isPlaying = false;
 
 startBtn.addEventListener('click', () => {
-    document.body.requestPointerLock();
-});
+    isPlaying = true;
+    startScreen.classList.add('hidden');
 
-document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement === document.body) {
-        startScreen.classList.add('hidden');
-    } else {
-        startScreen.classList.remove('hidden');
+    if (isTouchDevice) {
+        if (mobileControls) mobileControls.classList.remove('hidden');
+    } else if (document.body.requestPointerLock) {
+        try {
+            document.body.requestPointerLock();
+        } catch (err) {
+            // Игнорируем ошибку блокировки курсора, если браузер запретил
+        }
     }
 });
 
-// Адаптация под размер окна
+document.addEventListener('pointerlockchange', () => {
+    if (isTouchDevice) return;
+    if (document.pointerLockElement === document.body) {
+        startScreen.classList.add('hidden');
+    } else if (isPlaying) {
+        startScreen.classList.remove('hidden');
+        isPlaying = false;
+    }
+});
+
 window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// Главный игровой цикл
 const clock = new THREE.Clock();
 
 function animate() {
     requestAnimationFrame(animate);
     const delta = Math.min(clock.getDelta(), 0.1);
 
-    if (document.pointerLockElement === document.body) {
+    const canUpdate = isTouchDevice ? isPlaying : (document.pointerLockElement === document.body);
+    if (canUpdate) {
         player.update(delta);
     }
 
